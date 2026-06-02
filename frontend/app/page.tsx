@@ -519,6 +519,10 @@ export default function Home() {
   const [prompt, setPrompt] = useState("");
   const [result, setResult] = useState<any>(null);
   const [logs, setLogs] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const backendUrl =
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    "http://127.0.0.1:8001";
 
   // const generateApp = async () => {
   //   setLogs([]);
@@ -550,9 +554,10 @@ export default function Home() {
 
   setLogs([]);
   setResult(null);
+  setError("");
 
   const response = await fetch(
-    "http://127.0.0.1:8001/api/generate-stream",
+    `${backendUrl}/api/generate-stream`,
     {
       method: "POST",
       headers: {
@@ -562,9 +567,14 @@ export default function Home() {
         prompt,
       }),
     }
-  );
+  ).catch(() => null);
+  if (!response) {
+    setError("Could not connect to the backend");
+    return;
+  }
   if (!response.ok) {
 
+  setError(`Request failed (${response.status})`);
   setLogs((prev) => [
     ...prev,
     `❌ Request Failed (${response.status})`
@@ -574,6 +584,7 @@ export default function Home() {
 }
 if (!response.body) {
 
+  setError("No response received");
   setLogs((prev) => [
     ...prev,
     "❌ No response body received"
@@ -601,14 +612,14 @@ if (!response.body) {
     });
 
     const events =
-      buffer.split("\n\n");
+      buffer.split(/\r?\n\r?\n/);
 
     buffer = events.pop() || "";
 
     for (const event of events) {
 
       const lines =
-        event.split("\n");
+        event.split(/\r?\n/);
 
       let eventType = "message";
       let eventData = "";
@@ -658,6 +669,7 @@ if (!response.body) {
       if (
         eventType === "error"
       ) {
+        setError(eventData || "Generation failed");
         setLogs((prev) => [
           ...prev,
           `❌ ${eventData}`,
@@ -736,6 +748,11 @@ const getFieldDetails = (field: any) => {
     ))}
   </div>
 )}
+{error && (
+  <div className="mt-4 p-4 bg-red-100 border border-red-400 text-red-700 rounded">
+    {error}
+  </div>
+)}
 {result?.success === false && (
   <div className="mt-4 p-4 bg-red-100 border border-red-400 text-red-700 rounded">
     {result.error}
@@ -743,7 +760,7 @@ const getFieldDetails = (field: any) => {
 )}
        {result && (
         <div className="mt-8 p-6 border rounded-lg bg-white text-black shadow">
-          <h1 className="text-3xl font-bold mb-6">🚀 AI App Compiler Result</h1>
+          <h1 className="text-3xl font-bold mb-6"> AI App Compiler Result</h1>
 
           <div className="mb-6 p-4 border rounded bg-green-50">
             <h2 className="text-xl font-semibold">⚙️ Pipeline Summary</h2>
@@ -754,7 +771,7 @@ const getFieldDetails = (field: any) => {
           </div>
 
           <div className="mb-6">
-            <h2 className="text-xl font-semibold">📌 App Overview</h2>
+            <h2 className="text-xl font-semibold"> App Overview</h2>
             <p>
               <strong>App Type:</strong> {result.intent.appType}
             </p>
@@ -764,7 +781,7 @@ const getFieldDetails = (field: any) => {
           </div>
 
           <div className="mb-6">
-            <h2 className="text-xl font-semibold">⚡ Features</h2>
+            <h2 className="text-xl font-semibold"> Features</h2>
             <ul className="list-disc ml-6">
               {result.intent.features?.map((feature: string, index: number) => (
                 <li key={index}>{feature}</li>
@@ -774,7 +791,7 @@ const getFieldDetails = (field: any) => {
 
           <div className="mb-8">
   <h2 className="text-2xl font-bold mb-4">
-    📦 Database Schema
+     Database Schema
   </h2>
 
   {result.schema.entities?.map((entity: any, index: number) => (
@@ -856,7 +873,7 @@ const getFieldDetails = (field: any) => {
 </div>
 
           <div className="mb-6">
-            <h2 className="text-xl font-semibold">🔌 Requested Integrations</h2>
+            <h2 className="text-xl font-semibold"> Requested Integrations</h2>
             <ul className="list-disc ml-6">
               {result.intent.integrations_requested?.map(
                 (integration: string, index: number) => (
@@ -1059,6 +1076,16 @@ const getFieldDetails = (field: any) => {
           <div className="mb-6">
             <h2 className="text-xl font-semibold">✅ Validation Status</h2>
             <p>{result.validation.success ? "✅ Passed" : "❌ Failed"}</p>
+            {!result.validation.success && result.validation.errors?.length > 0 && (
+              <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded">
+                <h3 className="font-semibold">Validation issues:</h3>
+                <ul className="list-disc list-inside text-sm">
+                  {result.validation.errors.map((error: any, index: number) => (
+                    <li key={index}>{error.message || error}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
 
           <div className="mb-6">
@@ -1068,20 +1095,29 @@ const getFieldDetails = (field: any) => {
                 ? result.repair_log.length + " repairs applied"
                 : "No repairs needed"}
             </p>
+            {result.repair_log?.length > 0 && (
+              <ul className="list-disc list-inside text-sm mt-2">
+                {result.repair_log.map((repair: any, index: number) => (
+                  <li key={index}>
+                    {repair.stage}: {repair.status}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="mb-6">
             <h2 className="text-xl font-semibold">💰 Cost Breakdown</h2>
-            <p>Intent Extraction: ${result.cost_breakdown.intent_extraction}</p>
-            <p>Schema Generation: ${result.cost_breakdown.schema_generation}</p>
-            <p>AppSpec Generation: ${result.cost_breakdown.appspec_generation}</p>
+            <p>Intent Extraction: ${result.cost_breakdown?.intent_extraction ?? "-"}</p>
+            <p>Schema Generation: ${result.cost_breakdown?.schema_generation ?? "-"}</p>
+            <p>AppSpec Generation: ${result.cost_breakdown?.appspec_generation ?? "-"}</p>
           </div>
 
           <div>
             <h2 className="text-xl font-semibold">⏱ Performance Metrics</h2>
-            <p>Intent Extraction: {result.latency.intent_extraction}s</p>
-            <p>Schema Generation: {result.latency.schema_generation}s</p>
-            <p>AppSpec Generation: {result.latency.appspec_generation}</p>
+            <p>Intent Extraction: {result.latency?.intent_extraction ?? "-"}s</p>
+            <p>Schema Generation: {result.latency?.schema_generation ?? "-"}s</p>
+            <p>AppSpec Generation: {result.latency?.appspec_generation ?? "-"}</p>
           </div>
           <div className="mb-8">
   <h2 className="text-xl font-bold mb-4">

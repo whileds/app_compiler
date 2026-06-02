@@ -93,21 +93,26 @@ async def generate_stream(request: PromptRequest):
 
     async def event_generator():
 
+        start_time = time.time()
+        trace_log = []
+        repair_log = []
+
         try:
 
             yield {
                 "event": "message",
                 "data": "Intent Extraction Started"
             }
-
+            trace_log.append("Intent Extraction Started")
             intent = extract_intent(request.prompt)
 
-            yield {
-                "event": "message",
-                "data": "Intent Extraction Completed"
-            }
-
             if "error" in intent:
+
+                trace_log.append("Intent Extraction Failed")
+                yield {
+                    "event": "message",
+                    "data": "Intent Extraction Failed"
+                }
 
                 yield {
                     "event": "error",
@@ -116,13 +121,22 @@ async def generate_stream(request: PromptRequest):
 
                 return
 
+            intent_time = time.time()
+            trace_log.append("Intent Extraction Completed")
+            yield {
+                "event": "message",
+                "data": "Intent Extraction Completed"
+            }
+
             yield {
                 "event": "message",
                 "data": "Schema Generation Started"
             }
+            trace_log.append("Schema Generation Started")
 
             schema = generate_schema(intent)
-
+            schema_time = time.time()
+            trace_log.append("Schema Generation Completed")
             yield {
                 "event": "message",
                 "data": "Schema Generation Completed"
@@ -132,6 +146,7 @@ async def generate_stream(request: PromptRequest):
                 "event": "message",
                 "data": "AppSpec Generation Started"
             }
+            trace_log.append("AppSpec Generation Started")
 
             appspec = generate_appspec(
                 {
@@ -143,7 +158,8 @@ async def generate_stream(request: PromptRequest):
                 },
                 intent
             )
-
+            appspec_time = time.time()
+            trace_log.append("AppSpec Generation Completed")
             yield {
                 "event": "message",
                 "data": "AppSpec Generation Completed"
@@ -153,19 +169,45 @@ async def generate_stream(request: PromptRequest):
                 "event": "message",
                 "data": "Validation Started"
             }
+            trace_log.append("Validation Started")
 
             validation = validate_appspec(appspec)
-
+            trace_log.append("Validation Completed")
             yield {
                 "event": "message",
                 "data": "Validation Completed"
+            }
+
+            if not validation["success"]:
+                repair_log.append({
+                    "stage": "appspec",
+                    "status": "repair_attempted"
+                })
+                appspec = repair_appspec(appspec, validation["errors"])
+                validation = validate_appspec(appspec)
+                trace_log.append("Repair Attempted")
+
+            cost_breakdown = {
+                "intent_extraction": COST_TABLE["gpt-4o-mini"],
+                "schema_generation": COST_TABLE["gpt-4o"],
+                "appspec_generation": COST_TABLE["gpt-4o"]
+            }
+
+            latency = {
+                "intent_extraction": round(intent_time - start_time, 3),
+                "schema_generation": round(schema_time - intent_time, 3),
+                "appspec_generation": round(appspec_time - schema_time, 3)
             }
 
             result = {
                 "intent": intent,
                 "schema": schema,
                 "appspec": appspec,
-                "validation": validation
+                "validation": validation,
+                "repair_log": repair_log,
+                "cost_breakdown": cost_breakdown,
+                "latency": latency,
+                "trace_log": trace_log
             }
 
             yield {
